@@ -33,6 +33,8 @@ test("saved scenario IDs preserve independent workloads through retrieval and co
     process.chdir(temporaryDirectory);
     const scenarioApi = await import("../app/api/scenarios/route");
     const scenarioByIdApi = await import("../app/api/scenarios/[id]/route");
+    const apiHealth = await import("../app/api/health/route");
+    const rootHealth = await import("../app/health/route");
     const workloadA = workload(112);
     const workloadB = workload(350);
 
@@ -92,13 +94,33 @@ test("saved scenario IDs preserve independent workloads through retrieval and co
       scenario.costs.find((cost) => cost.id === "iaasReserved")?.totalMonthly
     )), [16412, 12956]);
 
+    const [apiHealthResponse, rootHealthResponse] = await Promise.all([
+      apiHealth.GET(),
+      rootHealth.GET(),
+    ]);
+    assert.equal(apiHealthResponse.status, rootHealthResponse.status);
+    const [apiHealthBody, rootHealthBody] = await Promise.all([
+      apiHealthResponse.json(),
+      rootHealthResponse.json(),
+    ]);
+    assert.deepEqual(
+      { ...rootHealthBody, timestamp: undefined },
+      { ...apiHealthBody, timestamp: undefined },
+    );
+
     process.env.DATABASE_URL = "not-a-postgresql-url";
     const unavailableList = await scenarioApi.GET();
     assert.equal(unavailableList.status, 500, "configured database errors must not use local-file data");
-    const healthApi = await import("../app/api/health/route");
-    const unavailableHealth = await healthApi.GET();
-    assert.equal(unavailableHealth.status, 503);
-    assert.equal((await unavailableHealth.json()).storage, "postgresql");
+    const [unavailableApiHealth, unavailableRootHealth] = await Promise.all([
+      apiHealth.GET(),
+      rootHealth.GET(),
+    ]);
+    assert.equal(unavailableApiHealth.status, 503);
+    assert.equal(unavailableRootHealth.status, 503);
+    assert.deepEqual(
+      { ...(await unavailableRootHealth.json()), timestamp: undefined },
+      { ...(await unavailableApiHealth.json()), timestamp: undefined },
+    );
   } finally {
     process.chdir(originalCwd);
     if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
