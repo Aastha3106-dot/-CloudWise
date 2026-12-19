@@ -15,7 +15,7 @@ All rates in the calculator are the fictional rates specified for this project. 
 - Detailed monthly cost breakdown, calculation assumptions, responsive charts, and accessible loading/error/empty states.
 - Saved and shareable scenarios, plus side-by-side comparison of two saved scenarios.
 - Neon/PostgreSQL persistence when `DATABASE_URL` is configured; local JSON-file fallback only when it is absent or empty.
-- `GET /api/health` reports application status and the selected scenario storage mode.
+- `GET /health` and `GET /api/health` report the hackathon submission fields and check scenario database availability.
 
 ## Architecture
 
@@ -107,6 +107,8 @@ The application does not create or alter PostgreSQL tables while serving request
 | Variable | Required | Description |
 |---|---:|---|
 | `DATABASE_URL` | No | Server-only Neon/PostgreSQL connection string. If absent or empty, CloudWise identifies and uses local demo-file persistence; if configured but invalid/unavailable, database operations fail rather than falling back. |
+| `HEALTH_ROLL_NO` | For submission | Roll number returned by the health endpoints. |
+| `VERCEL_GIT_COMMIT_SHA` | No | Commit SHA returned by the health endpoints; Vercel provides this for deployments. |
 
 Copy `.env.example` to `.env.local` for local work. For Vercel, add `DATABASE_URL` in the project environment-variable settings. The variable is accessed only by server-side modules and migration tooling; it is not exposed to browser code.
 
@@ -179,18 +181,23 @@ Representative response shape (long text fields and hourly rows are abbreviated 
 
 Invalid JSON or invalid input returns HTTP `400` with an `error` and, for schema errors, `details`. Schema bounds: users `1..10,000,000`, each traffic value `0..100,000`, storage and transfer `0..10,000,000`.
 
-### `GET /api/health`
+### `GET /health` and `GET /api/health`
 
-Returns application status, timestamp, and storage mode:
+Both routes use the same PostgreSQL health check and return the same response. On a healthy check:
 
 ```json
 {
   "status": "ok",
+  "roll_no": "your-roll-number",
+  "problem": "CloudWise",
+  "commit": "vercel-git-commit-sha",
   "service": "CloudWise",
   "storage": "local demo file",
   "timestamp": "2026-01-01T00:00:00.000Z"
 }
 ```
+
+`roll_no` comes from `HEALTH_ROLL_NO`; `commit` comes from Vercel's `VERCEL_GIT_COMMIT_SHA`. If either variable is unset, its response value is an empty string. A database failure returns HTTP `503` with `status: "degraded"`; neither route exposes the database connection string.
 
 ### Scenario endpoints
 

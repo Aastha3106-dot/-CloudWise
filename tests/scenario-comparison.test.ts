@@ -26,8 +26,12 @@ function workload(peakAtSixteen: number): WorkloadInput {
 test("saved scenario IDs preserve independent workloads through retrieval and comparison", async () => {
   const originalCwd = process.cwd();
   const originalDatabaseUrl = process.env.DATABASE_URL;
+  const originalHealthRollNo = process.env.HEALTH_ROLL_NO;
+  const originalCommitSha = process.env.VERCEL_GIT_COMMIT_SHA;
   const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "cloudwise-scenario-test-"));
   delete process.env.DATABASE_URL;
+  process.env.HEALTH_ROLL_NO = "TEST-ROLL";
+  process.env.VERCEL_GIT_COMMIT_SHA = "test-commit-sha";
 
   try {
     process.chdir(temporaryDirectory);
@@ -99,10 +103,15 @@ test("saved scenario IDs preserve independent workloads through retrieval and co
       rootHealth.GET(),
     ]);
     assert.equal(apiHealthResponse.status, rootHealthResponse.status);
+    assert.equal(apiHealthResponse.status, 200);
     const [apiHealthBody, rootHealthBody] = await Promise.all([
       apiHealthResponse.json(),
       rootHealthResponse.json(),
     ]);
+    assert.equal(apiHealthBody.status, "ok");
+    assert.equal(apiHealthBody.roll_no, "TEST-ROLL");
+    assert.equal(apiHealthBody.problem, "CloudWise");
+    assert.equal(apiHealthBody.commit, "test-commit-sha");
     assert.deepEqual(
       { ...rootHealthBody, timestamp: undefined },
       { ...apiHealthBody, timestamp: undefined },
@@ -117,14 +126,23 @@ test("saved scenario IDs preserve independent workloads through retrieval and co
     ]);
     assert.equal(unavailableApiHealth.status, 503);
     assert.equal(unavailableRootHealth.status, 503);
+    const unavailableApiBody = await unavailableApiHealth.json();
+    assert.equal(unavailableApiBody.status, "degraded");
+    assert.equal(unavailableApiBody.roll_no, "TEST-ROLL");
+    assert.equal(unavailableApiBody.problem, "CloudWise");
+    assert.equal(unavailableApiBody.commit, "test-commit-sha");
     assert.deepEqual(
       { ...(await unavailableRootHealth.json()), timestamp: undefined },
-      { ...(await unavailableApiHealth.json()), timestamp: undefined },
+      { ...unavailableApiBody, timestamp: undefined },
     );
   } finally {
     process.chdir(originalCwd);
     if (originalDatabaseUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = originalDatabaseUrl;
+    if (originalHealthRollNo === undefined) delete process.env.HEALTH_ROLL_NO;
+    else process.env.HEALTH_ROLL_NO = originalHealthRollNo;
+    if (originalCommitSha === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
+    else process.env.VERCEL_GIT_COMMIT_SHA = originalCommitSha;
     await rm(temporaryDirectory, { recursive: true, force: true });
   }
 });
